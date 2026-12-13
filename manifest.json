@@ -1,0 +1,15 @@
+{
+  "Name": "Vampire Sebastian × Marriage Overhaul Compatibility",
+  "Author": "Evance",
+  "Version": "0.1.0-beta.1",
+  "Description": "Story-first compatibility bridge for Vampire Sebastian 1.0.4 and Marriage Overhaul 1.7.4.",
+  "UniqueID": "Evance.VampireMarriageCompat",
+  "EntryDll": "VampireMarriageCompat.dll",
+  "MinimumApiVersion": "4.5.2",
+  "Dependencies": [
+    {"UniqueID":"Juppa.VampireSebby","MinimumVersion":"1.0.4","IsRequired":true},
+    {"UniqueID":"Juppa.VampireSebbyCode","MinimumVersion":"1.0.4","IsRequired":true},
+    {"UniqueID":"TitanmasterRy.MarriageOverhaul","MinimumVersion":"1.7.4","IsRequired":true},
+    {"UniqueID":"spacechase0.GenericModConfigMenu","IsRequired":false}
+  ]
+}

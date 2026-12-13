@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net6.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><Deterministic>true</Deterministic><ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>None</ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch></PropertyGroup>
+  <ItemGroup>
+    <Reference Include="StardewModdingAPI" HintPath="$(ReferenceDir)/StardewModdingAPI.dll" Private="false"/>
+    <Reference Include="0Harmony" HintPath="$(ReferenceDir)/0Harmony.dll" Private="false"/>
+    <Reference Include="SMAPI.Toolkit.CoreInterfaces" HintPath="$(ReferenceDir)/SMAPI.Toolkit.CoreInterfaces.dll" Private="false"/>
+  </ItemGroup>
+</Project>

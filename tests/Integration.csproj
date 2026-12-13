@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><AssemblyName>MarriageOverhaul</AssemblyName><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+<ItemGroup>
+<Compile Include="../src/*.cs" Link="Production/%(Filename)%(Extension)"/>
+<Reference Include="0Harmony" HintPath="$(ReferenceDir)/0Harmony.dll"/>
+<Reference Include="Mono.Cecil" HintPath="$(ReferenceDir)/Mono.Cecil.dll"/>
+<Reference Include="MonoMod.Common" HintPath="$(ReferenceDir)/MonoMod.Common.dll"/>
+</ItemGroup>
+</Project>

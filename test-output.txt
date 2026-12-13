@@ -1,0 +1,33 @@
+VSMC inactive: Requires Vampire Sebastian (both modules) 1.0.4 and Marriage Overhaul 1.7.4.
+PASS: unverified version refused
+VSMC: compatibility active. No original files or story flags changed.
+PASS: all production hooks install
+PASS: unknown progression
+PASS: pre-story overhaul lifecycle paused
+PASS: already-registered MO prefix bypassed; vanilla interaction still runs
+PASS: MO gift bonus and jealousy paused during protection
+PASS: rebuilt gift wrapper keeps vanilla gift and skips both MO hooks
+PASS: no overhaul feeding during protection
+PASS: 14-heart entry detected
+PASS: first end flag alone is insufficient
+PASS: post-main overhaul lifecycle resumes
+PASS: quiet post-main interaction reaches MO
+PASS: queued dialogue precedes MO
+PASS: marriage dialogue queue precedes MO
+PASS: temporary dialogue precedes MO
+PASS: follow-up topic reactivates protection
+PASS: active event reactivates protection
+PASS: unknown topic state fails protected
+PASS: post-main normal gift reactions are available
+PASS: vampire taste wins
+PASS: other NPC gift taste untouched
+PASS: opt-in evolution still protects explicit vampire IDs
+PASS: post-main fridge and forced breakup remain disabled by default
+PASS: adapted jealousy line
+PASS: adapted makeup preserves gift category
+PASS: adapted argument uses replacement instances
+PASS: other spouse lifecycle untouched
+PASS: other spouse feeding untouched
+PASS: other spouse lines untouched
+PASS: unpatch leaves upstream patch installed
+30 passed; fixture game and MO, real SMAPI-bundled Harmony.
