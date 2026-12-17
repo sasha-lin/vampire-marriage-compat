@@ -10,9 +10,7 @@ public sealed class Config
 {
     public bool KeepVampireGiftTastes { get; set; } = true;
     public bool DisableOverhaulFeeding { get; set; } = true;
-    public bool KeepQueuedDialogueFirst { get; set; } = true;
     public bool UseAdaptedLines { get; set; } = true;
-    public bool DisableOverhaulForcedBreakups { get; set; } = true;
 }
 
 public interface IConfigMenu
@@ -22,19 +20,20 @@ public interface IConfigMenu
         Func<string>? tooltip = null, string? fieldId = null);
 }
 
-public sealed class ModEntry : Mod
+public sealed partial class ModEntry : Mod
 {
     private const string MO = "TitanmasterRy.MarriageOverhaul";
-    private const string CP = "Juppa.VampireSebby";
-    private const string Code = "Juppa.VampireSebbyCode";
-    private static ModEntry? self;
-    private static Type? game;
-    private static MemberInfo? playerMember, eventMember, saveEventsMember, topicsMember, spouseMember;
+    private static ModEntry self = null!;
+    private static MemberInfo menuMember = null!, playerMember = null!, eventMember = null!, timeMember = null!,
+        saveEventsMember = null!, topicsMember = null!, spouseMember = null!, instanceMember = null!, scheduleMember = null!;
+    private static MethodInfo temporary = null!, getSpouse = null!, talked = null!, points = null!, speech = null!;
     private Config config = new();
     private bool installed;
-    private static Config C => self!.config;
-    private static bool Verified =>
-        Context.IsWorldReady && self?.installed == true;
+    private static bool Verified => self.installed && Context.IsWorldReady;
+    private static object? Player => ReadMember(playerMember, null);
+    private static object? Overhaul => ReadMember(instanceMember, null);
+    private static bool TargetSpouse => Verified && Player is object p && ReadMember(spouseMember, p) as string == Policy.Sebastian;
+    private static bool Target(object? npc) => TargetSpouse && Read(npc, "Name") as string == Policy.Sebastian;
     private string L(string key) => Helper.Translation.Get(key).ToString();
 
     public override void Entry(IModHelper helper)
@@ -42,211 +41,216 @@ public sealed class ModEntry : Mod
         config = helper.ReadConfig<Config>();
         self = this;
         helper.Events.GameLoop.GameLaunched += Launch;
-        helper.ConsoleCommands.Add("vsmc_status", "Show compatibility status without plot details.", (_, _) =>
+        helper.Events.GameLoop.UpdateTicked += Flush;
+        helper.Events.GameLoop.ReturnedToTitle += (_, _) => ResetSession();
+        helper.Events.GameLoop.DayEnding += (_, _) => childQuestion = null;
+        helper.ConsoleCommands.Add("vsmc_status", "Show compatibility status without story details.", (_, _) =>
         {
-            Monitor.Log(!installed ? "VSMC: inactive; see startup log." :
-                $"VSMC: active. Protecting Sebastian now: {IsTargetSpouse() && Protection()}.", LogLevel.Info);
+            var status = !installed ? "inactive; see startup log." :
+                !Context.IsWorldReady ? "active; no save loaded." :
+                !TargetSpouse || getSpouse.Invoke(Overhaul, null) is not object npc ? "active; no applicable spouse." :
+                $"active; daily systems on. Dialogue priority now: {YieldToStory(npc)}. Waiting: {displays.Count}.";
+            Monitor.Log("VSMC: " + status, LogLevel.Info);
         });
+    }
+
+    private void ResetSession()
+    {
+        displays.Clear();
+        childQuestion = null;
+        lastLines.Clear();
+        remainingLines.Clear();
     }
 
     private void Launch(object? sender, GameLaunchedEventArgs e)
     {
-        var menu = Helper.ModRegistry.GetApi<IConfigMenu>("spacechase0.GenericModConfigMenu");
-        if (menu is not null)
+        var harmony = new Harmony(ModManifest.UniqueID);
+        try
         {
+            bool Match(string id, string expected) => Helper.ModRegistry.Get(id)?.Manifest.Version.ToString() == expected;
+            if (!Match("Juppa.VampireSebby", "1.0.4") || !Match("Juppa.VampireSebbyCode", "1.0.4") || !Match(MO, "1.7.4"))
+                throw new InvalidOperationException("Requires both Vampire Sebastian modules 1.0.4 and Marriage Overhaul 1.7.4.");
+            Install(harmony);
+            installed = true;
+            Monitor.Log("VSMC: compatibility active. 0.1.0-beta.3", LogLevel.Info);
+        }
+        catch (Exception ex)
+        {
+            installed = false;
+            harmony.UnpatchAll(ModManifest.UniqueID);
+            Monitor.Log($"VSMC inactive: {ex.GetBaseException().Message}", LogLevel.Error);
+            return;
+        }
+        try
+        {
+            var menu = Helper.ModRegistry.GetApi<IConfigMenu>("spacechase0.GenericModConfigMenu");
+            if (menu is null) return;
             menu.Register(ModManifest, () => config = new(), () => Helper.WriteConfig(config));
             void Add(string key, Func<bool> get, Action<bool> set) =>
                 menu.AddBoolOption(ModManifest, get, set, () => L("option." + key), () => L("help." + key), key);
             Add("taste", () => config.KeepVampireGiftTastes, x => config.KeepVampireGiftTastes = x);
             Add("feeding", () => config.DisableOverhaulFeeding, x => config.DisableOverhaulFeeding = x);
-            Add("dialogue", () => config.KeepQueuedDialogueFirst, x => config.KeepQueuedDialogueFirst = x);
             Add("lines", () => config.UseAdaptedLines, x => config.UseAdaptedLines = x);
-            Add("breakups", () => config.DisableOverhaulForcedBreakups, x => config.DisableOverhaulForcedBreakups = x);
         }
-
-        var harmony = new Harmony(ModManifest.UniqueID);
-        try
-        {
-            if (!VersionIs(CP, "1.0.4") || !VersionIs(Code, "1.0.4") || !VersionIs(MO, "1.7.4"))
-                throw new InvalidOperationException("Requires Vampire Sebastian (both modules) 1.0.4 and Marriage Overhaul 1.7.4.");
-            game = AccessTools.TypeByName("StardewValley.Game1") ?? throw new MissingMemberException("Game1");
-            var farmer = AccessTools.TypeByName("StardewValley.Farmer") ?? throw new MissingMemberException("Farmer");
-            playerMember = Required(game, "player");
-            eventMember = Required(game, "eventUp");
-            saveEventsMember = Required(farmer, "eventsSeen");
-            topicsMember = Required(farmer, "activeDialogueEvents");
-            spouseMember = Required(farmer, "spouse");
-
-            var mods = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "MarriageOverhaul").ToArray();
-            if (mods.Length != 1) throw new InvalidOperationException("Marriage Overhaul assembly not uniquely loaded.");
-            Type Type(string suffix) => mods[0].GetType("MarriageOverhaul." + suffix, throwOnError: true)!;
-            var entry = Type("ModEntry");
-            var patches = Type("HarmonyPatches");
-            var content = Type("SpouseContent");
-            moConfigMember = Required(entry, "Config");
-            moInstanceMember = Required(entry, "Instance");
-            var pending = new List<(MethodInfo Target, MethodInfo Patch, bool Postfix)>();
-            void Add(Type type, string target, string patch, bool postfix = false, bool typed = false)
-            {
-                var matches = type.GetMethods(AccessTools.allDeclared).Where(m => m.Name == target && (target != "PushDialogue" || m.GetParameters().Length == 2)).ToArray();
-                if (matches.Length != 1) throw new MissingMethodException(type.FullName, target);
-                var hook = AccessTools.DeclaredMethod(typeof(ModEntry), patch) ?? throw new MissingMethodException(patch);
-                if (typed) hook = hook.MakeGenericMethod(matches[0].ReturnType);
-                pending.Add((matches[0], hook, postfix));
-            }
-            Add(entry, "GetSpouse", nameof(GuardSpouse));
-            Add(entry, "OnUpdateTicked", nameof(GuardSpouse));
-            Add(entry, "Feeding_OnDayStarted", nameof(GuardFeeding));
-            Add(entry, "Feeding_OnDayEnding", nameof(GuardFeeding));
-            Add(entry, "Divorce_OnDayStarted", nameof(GuardBreakup));
-            Add(entry, "Divorce_OnDayEnding", nameof(GuardBreakup));
-            Add(entry, "Cheating_OnDayStarted", nameof(GuardBreakup));
-            Add(entry, "Cheating_OnDayEnding", nameof(GuardBreakup));
-            Add(entry, "PushDialogue", nameof(GuardUnqueuedPush));
-            Add(entry, "ShowSpouseSpeech", nameof(GuardSpeech));
-            Add(patches, "CheckAction_Prefix", nameof(BypassMoInteraction));
-            Add(patches, "ReceiveGift_Prefix", nameof(GuardGift));
-            Add(patches, "ReceiveGift_Postfix", nameof(GuardGift));
-            Add(patches, "GiftTaste_Postfix", nameof(GuardTaste));
-            foreach (string name in new[] { "GetJealousy", "GetRandomGeneralLine", "GetHappyMood", "GetGrumpyMood", "GetMorningLine" })
-                Add(content, name, nameof(ReplaceLine), postfix: true);
-            foreach (string name in new[] { "GetArguments", "GetAnniversary", "GetMakeup" })
-                Add(content, name, nameof(ReplaceStructured), postfix: true, typed: true);
-            // MO's existing game wrappers may already have inlined its patch methods.
-            // Force Harmony to rebuild only affected game targets, preserving all original owners.
-            var moPatchMethods = pending.Where(x => x.Target.DeclaringType == patches)
-                .Select(x => (MethodBase)x.Target).ToHashSet();
-            var wrappers = Harmony.GetAllPatchedMethods().Where(original =>
-            {
-                var info = Harmony.GetPatchInfo(original);
-                return info is not null && info.Prefixes.Concat(info.Postfixes)
-                    .Any(p => moPatchMethods.Contains(p.PatchMethod));
-            }).ToArray();
-            var wrapperNames = wrappers.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
-            if (!new[] { "checkAction", "receiveGift", "getGiftTasteForThisItem" }.All(wrapperNames.Contains))
-                throw new MissingMethodException("Marriage Overhaul dialogue or gift wrappers were not registered.");
-            foreach (var job in pending)
-            {
-                var hm = new HarmonyMethod(job.Patch) { priority = Priority.First };
-                if (job.Postfix) harmony.Patch(job.Target, postfix: hm);
-                else harmony.Patch(job.Target, prefix: hm);
-            }
-            foreach (var wrapper in wrappers)
-                harmony.Patch(wrapper, prefix: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(ModEntry), nameof(RebuildWrapper))));
-            installed = true;
-            Monitor.Log("VSMC: compatibility active. No original files or story flags changed.", LogLevel.Info);
-        }
-        catch (Exception ex)
-        {
-            harmony.UnpatchAll(ModManifest.UniqueID);
-            Monitor.Log($"VSMC inactive: {ex.GetBaseException().Message}", LogLevel.Error);
-        }
+        catch { Monitor.Log("VSMC: optional settings menu unavailable.", LogLevel.Warn); }
     }
 
-    private bool VersionIs(string id, string version) =>
-        string.Equals(Helper.ModRegistry.Get(id)?.Manifest.Version.ToString(), version, StringComparison.Ordinal);
     private static MemberInfo Required(Type type, string name) =>
         (MemberInfo?)AccessTools.Property(type, name) ?? AccessTools.Field(type, name) ??
             throw new MissingMemberException(type.FullName, name);
-    private static object? ReadMember(MemberInfo? member, object? from) => member switch
+    private static object? ReadMember(MemberInfo member, object? from) =>
+        member is PropertyInfo p ? p.GetValue(from) : ((FieldInfo)member).GetValue(from);
+    private static object? Read(object? from, string name) =>
+        from is null ? null : ReadMember(Required(from.GetType(), name), from);
+    private static void Write(MemberInfo member, object target, object value)
     {
-        PropertyInfo p => p.GetValue(from),
-        FieldInfo f => f.GetValue(from),
-        _ => null
-    };
-    private static object? Read(object? from, string name)
-    {
-        if (from is null) return null;
-        var t = from.GetType();
-        return ReadMember((MemberInfo?)AccessTools.Property(t, name) ?? AccessTools.Field(t, name), from);
+        if (member is PropertyInfo p) p.SetValue(target, value);
+        else ((FieldInfo)member).SetValue(target, value);
     }
-    private static object? Player => ReadMember(playerMember, null);
-    private static bool IsTarget(object? npc) => Read(npc, "Name") as string == Policy.Sebastian;
-    private static bool IsTargetSpouse() => Verified && ReadMember(spouseMember, Player) as string == Policy.Sebastian;
-    private static bool Protection()
+    private static void SetState(object mo, string key, object value)
+    {
+        if (Read(mo, "Data") is object data)
+            Write(Required(data.GetType(), key), data, value);
+    }
+
+    private static bool StoryBusy(bool display = true)
     {
         try
         {
-            var player = Player;
-            var ids = ReadMember(saveEventsMember, player) as IEnumerable<string>;
+            if (Player is not object player || ReadMember(eventMember, null) is not false ||
+                ReadMember(timeMember, null) is not int time || (display && time <= 610) ||
+                ReadMember(saveEventsMember, player) is not IEnumerable<string>) return true;
             var table = ReadMember(topicsMember, player);
             var keys = table is IDictionary d ? d.Keys : Read(table, "Keys") as IEnumerable;
-            bool? reserved = keys?.Cast<object>().OfType<string>().Any(Policy.ReservedTopic);
-            return Policy.Protect(Policy.Stage(ids), ReadMember(eventMember, null) is not false, reserved);
-        }
-        catch { return true; } // unknown progress must not open the gate
-    }
-    private static bool HasQueuedDialogue(object npc)
-    {
-        try
-        {
-            if (AccessTools.Method(npc.GetType(), "hasTemporaryMessageAvailable", Type.EmptyTypes)?.Invoke(npc, null) is true)
-                return true;
-            return Read(Read(npc, "CurrentDialogue"), "Count") is not int a || a > 0
-                || Read(Read(npc, "currentMarriageDialogue"), "Count") is not int b || b > 0;
+            if (keys is null) return true;
+            foreach (var key in keys)
+            {
+                if (key is not string topic) return true;
+                if (Policy.ReservedTopic(topic)) return talked.Invoke(Overhaul, null) is not true;
+            }
+            return false;
         }
         catch { return true; }
     }
-    private static void RebuildWrapper() { }
-    private static bool GuardSpouse() => !IsTargetSpouse() || !Protection();
-    private static bool GuardFeeding(object __0) => !Verified || !IsTarget(__0) || !C.DisableOverhaulFeeding;
-    private static bool GuardBreakup(object __0) => !Verified || !IsTarget(__0) || !C.DisableOverhaulForcedBreakups;
-    private static bool GuardUnqueuedPush(object __0)
-    {
-        if (!Verified || !IsTarget(__0)) return true;
-        if (Protection()) return false;
-        // Leave the overhaul's deferred path enabled. In its immediate-write mode, don't push above game dialogue.
-        var t = ReadMember(self!.moConfigMember, ReadMember(self.moInstanceMember, null));
-        return !C.KeepQueuedDialogueFirst || Read(t, "EnableDialogueCompat") is true || !HasQueuedDialogue(__0);
-    }
-    private MemberInfo? moConfigMember, moInstanceMember;
-    private static bool GuardSpeech(object __0) =>
-        !Verified || !IsTarget(__0) || (!Protection() && (!C.KeepQueuedDialogueFirst || !HasQueuedDialogue(__0)));
-    private static bool BypassMoInteraction(object __0, ref bool __result)
-    {
-        if (!Verified || !IsTarget(__0) || !IsTargetSpouse()) return true;
-        if (!Protection() && (!C.KeepQueuedDialogueFirst || !HasQueuedDialogue(__0))) return true;
-        // This target is MO's prefix, not NPC.checkAction. true tells Harmony to run the actual game action.
-        __result = true;
-        return false;
-    }
-    private static bool GuardGift() => !IsTargetSpouse() || !Protection();
-    private static bool GuardTaste(object __0, object __1) =>
-        !Verified || !IsTarget(__0) || (!Protection() &&
-            !Policy.PreserveTaste(Read(__1, "QualifiedItemId") as string ?? Read(__1, "ItemId") as string, C.KeepVampireGiftTastes));
 
-    private static bool Adapt(string name) => Verified && name == Policy.Sebastian && IsTargetSpouse() && C.UseAdaptedLines && !Protection();
-    private static void ReplaceLine(string __0, MethodBase __originalMethod, ref string __result)
+    private static bool YieldToStory(object npc)
     {
-        if (Adapt(__0)) __result = self!.L("line." + __originalMethod.Name);
-    }
-    private static void ReplaceStructured<T>(string __0, MethodBase __originalMethod, ref T __result) where T : class
-    {
-        if (!Adapt(__0) || __result is null) return;
         try
         {
-            string key = "line." + __originalMethod.Name + ".";
-            object Copy(object item, bool keepCategory)
-            {
-                var type = item.GetType();
-                var clone = Activator.CreateInstance(type)!;
-                foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public))
-                {
-                    var i18n = self!.Helper.Translation.Get(key + field.Name);
-                    field.SetValue(clone, field.FieldType == typeof(string) && !(keepCategory && field.Name == "Category") && i18n.HasValue()
-                        ? i18n.ToString() : field.GetValue(item));
-                }
-                return clone;
-            }
-            if (__result is IList list)
-            {
-                if (list.Count == 0 || list[0] is not object item) return;
-                var replacement = (IList)Activator.CreateInstance(list.GetType())!;
-                replacement.Add(Copy(item, false));
-                __result = (T)replacement;
-            }
-            else __result = (T)Copy(__result, true);
+            return StoryBusy() || temporary.Invoke(npc, null) is not false
+                || Read(Read(npc, "CurrentDialogue"), "Count") is not 0
+                || Read(Read(npc, "currentMarriageDialogue"), "Count") is not 0;
         }
-        catch (Exception ex) { self!.Monitor.Log($"VSMC: kept original MO line: {ex.GetBaseException().Message}", LogLevel.Trace); }
+        catch { return true; }
+    }
+
+    // Only MO's displays are queued. Never consume an NPC's own dialogue or change event flags.
+    private readonly Queue<Action> displays = new();
+    private Action? childQuestion;
+    private bool replayingChildren;
+    private static bool DeferDisplay(Action __0)
+    {
+        if (!TargetSpouse) return true;
+        self.displays.Enqueue(__0);
+        return false;
+    }
+    private static bool DeferChildren(object __instance, object __0, MethodBase __originalMethod)
+    {
+        if (!Target(__0) || self.replayingChildren) return true;
+        self.childQuestion = () => __originalMethod.Invoke(__instance, new[] { __0 });
+        return false;
+    }
+    private void Flush(object? sender, UpdateTickedEventArgs e)
+    {
+        if (!installed || (displays.Count == 0 && childQuestion is null) || !e.IsMultipleOf(15)) return;
+        if (!Context.IsWorldReady) return;
+        if (!TargetSpouse) { ResetSession(); return; }
+        try
+        {
+            if (!Context.IsPlayerFree || ReadMember(menuMember, null) != null ||
+                getSpouse.Invoke(Overhaul, null) is not object npc || YieldToStory(npc)) return;
+            if (displays.TryDequeue(out var show)) show();
+            else if (childQuestion is Action ask)
+            {
+                childQuestion = null;
+                replayingChildren = true;
+                ask();
+            }
+        }
+        catch { Monitor.Log("VSMC: deferred MO display failed.", LogLevel.Warn); }
+        finally { replayingChildren = false; }
+    }
+
+    private static bool GuardPush(object __instance, object __0, string __1)
+    {
+        if (!Target(__0) || Read(Read(__instance, "Config"), "EnableDialogueCompat") is true) return true;
+        if (!string.IsNullOrWhiteSpace(__1))
+            speech.Invoke(__instance, new object[] { __0, __1, "neutral" });
+        return false;
+    }
+    private static bool GuardArgument(object __0) =>
+        !Target(__0) || (Context.IsPlayerFree && !YieldToStory(__0) && self.displays.Count == 0);
+    private static bool BypassInteraction(object __0, ref bool __result)
+    {
+        if (!Target(__0) || !YieldToStory(__0)) return true;
+        __result = true; // MO prefix returns true, so NPC.checkAction still runs.
+        return false;
+    }
+    private static void RebuildWrapper() { }
+
+    private static bool GuardTaste(string __0, object __1, ref int __result)
+    {
+        if (!TargetSpouse || __0 != Policy.Sebastian) return true;
+        var id = Read(__1, "QualifiedItemId") as string ?? Read(__1, "ItemId") as string;
+        if (id != null && !Policy.PreserveTaste(id, self.config.KeepVampireGiftTastes)) return true;
+        __result = -1;
+        return false;
+    }
+    private static bool LimitPenalty(object __instance, ref int __0)
+    {
+        if (__0 >= 0 || !TargetSpouse) return true;
+        if (StoryBusy(display: false) || points.Invoke(__instance, null) is not int current) return false;
+        __0 = Policy.LimitLoss(current, __0);
+        return __0 != 0;
+    }
+    private static bool GuardFeeding(object __instance, object __0)
+    {
+        if (!Target(__0) || !self.config.DisableOverhaulFeeding) return true;
+        // Mirror MO's "fed" baseline for its downstream mood and chore calculations.
+        SetState(__instance, "FedYesterday", true);
+        SetState(__instance, "WentHungry", false);
+        return false;
+    }
+    private static bool GuardCheating(object __instance, object __0)
+    {
+        if (!Target(__0)) return true;
+        SetState(__instance, "PendingCheatReveal", false);
+        return false;
+    }
+    private static bool GuardDivorce(object __instance, object __0)
+    {
+        if (!Target(__0)) return true;
+        ClearWarning(__instance, __0);
+        return false;
+    }
+    private static void ClearWarning(object __instance, object __0)
+    {
+        if (!Target(__0)) return;
+        // Let MO send the warning with its own cooldown. Its counter isn't keyed by spouse.
+        SetState(__instance, "WarningActive", false);
+        SetState(__instance, "ConsecutiveLowDays", 0);
+    }
+    private static bool GuardForcedDivorce() => !TargetSpouse;
+    private static bool BeforeSickness(object __0, out bool? __state)
+    {
+        __state = null;
+        if (!Target(__0)) return true;
+        if (ReadMember(eventMember, null) is not false) return false;
+        __state = (bool?)ReadMember(scheduleMember, __0);
+        return true;
+    }
+    private static void AfterSickness(object __0, bool? __state)
+    {
+        if (__state is bool original) Write(scheduleMember, __0, original);
     }
 }

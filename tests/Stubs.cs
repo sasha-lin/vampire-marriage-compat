@@ -1,22 +1,23 @@
+using System.Runtime.CompilerServices;
 // Minimal integration doubles. Not shipped in the Mods archive.
-namespace StardewModdingAPI.Events { public class GameLaunchedEventArgs : EventArgs {} }
+namespace StardewModdingAPI.Events { public class UpdateTickedEventArgs : EventArgs { public bool IsMultipleOf(uint i) => true; } public class GameLaunchedEventArgs : EventArgs {} }
 namespace StardewModdingAPI
 {
     using Events;
     public abstract class Mod
     {
         public IModHelper Helper { get; set; } = new MockHelper();
-        public IManifest ModManifest { get; } = new Manifest("0.1.0-beta.1", "Evance.VampireMarriageCompat");
+        public IManifest ModManifest { get; } = new Manifest("0.1.0-beta.3", "Evance.VampireMarriageCompat");
         public IMonitor Monitor { get; } = new CaptureMonitor();
         public abstract void Entry(IModHelper helper);
     }
-    public static class Context { public static bool IsWorldReady = true; }
-    public enum LogLevel { Trace, Info, Error }
+    public static class Context { public static bool IsPlayerFree = true; public static bool IsWorldReady = true; }
+    public enum LogLevel { Trace, Warn, Info, Error }
     public interface IMonitor { void Log(string message, LogLevel level); }
     public class CaptureMonitor : IMonitor
     {
-        public List<string> Errors = new();
-        public void Log(string message, LogLevel level) { Console.WriteLine(message); if(level == LogLevel.Error) Errors.Add(message); }
+        public string Last = ""; public List<string> Errors = new();
+        public void Log(string message, LogLevel level) { Last = message; if(level == LogLevel.Error) Errors.Add(message); }
     }
     public interface IManifest { string Version {get;} string UniqueID {get;} }
     public record Manifest(string Version, string UniqueID) : IManifest;
@@ -31,11 +32,22 @@ namespace StardewModdingAPI
     {
         public EventsManager GameLoop => this;
         public event EventHandler<GameLaunchedEventArgs>? GameLaunched;
+        public event EventHandler<UpdateTickedEventArgs>? UpdateTicked;
+        public event EventHandler<EventArgs>? ReturnedToTitle, DayEnding;
+        public void Tick() => UpdateTicked?.Invoke(this, new());
+        public void Title() => ReturnedToTitle?.Invoke(this, new());
+        public void End() => DayEnding?.Invoke(this, new());
         public void Launch() => GameLaunched?.Invoke(this, new());
     }
-    public record Translation(string Text) { public bool HasValue() => true; public override string ToString() => Text; }
-    public class Localizer { public Translation Get(string key) => new(key); }
-    public class Commands { public void Add(string k,string d, Action<string,string[]> a) {} }
+    public record Translation(string Text) { public bool HasValue() => Text.Length != 0; public override string ToString() => Text; }
+    public class Localizer { public Dictionary<string, string> Lines = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string,string>>(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "i18n", (Environment.GetEnvironmentVariable("LANG_TEST") ?? "zh") + ".json")))!;
+        public Translation Get(string key) => new(Lines.GetValueOrDefault(key, "")); }
+    public class Commands
+    {
+        public Action<string,string[]>? Status;
+        public void Add(string k,string d, Action<string,string[]> a) => Status = a;
+    }
     public interface IModHelper
     {
         T ReadConfig<T>() where T:new();
@@ -57,7 +69,13 @@ namespace StardewModdingAPI
 }
 namespace StardewValley
 {
-    public static class Game1 { public static Farmer player = new(); public static bool eventUp; }
+    public static class Game1
+    {
+        public static Farmer player = new();
+        public static bool eventUp;
+        public static int timeOfDay = 800;
+        public static object? activeClickableMenu;
+    }
     public class Farmer
     {
         public string spouse = "Sebastian";
@@ -70,7 +88,7 @@ namespace StardewValley
         public Stack<string> CurrentDialogue { get; } = new();
         public List<string> currentMarriageDialogue = new();
         public int VanillaCalls, VanillaGifts;
-        public bool Temporary;
+        public bool Temporary, ignoreScheduleToday;
         public bool hasTemporaryMessageAvailable() => Temporary;
         public void receiveGift() { VanillaGifts++; }
         public int getGiftTasteForThisItem(Item item) => 4;
@@ -81,46 +99,97 @@ namespace StardewValley
 namespace MarriageOverhaul
 {
     using StardewValley;
+    public class ModConfig { public bool EnableDialogueCompat = true; }
+    public class ModData
+    {
+        public bool FedYesterday, WentHungry, PendingCheatReveal, WarningActive;
+        public int ConsecutiveLowDays;
+    }
     public class ModEntry
     {
         public static ModEntry Instance {get;} = new();
-        public Options Config {get;} = new();
-        public class Options { public bool EnableDialogueCompat {get;set;} = true; }
+        public ModConfig Config {get;} = new();
+        public ModData Data = new();
         public NPC Spouse = new();
-        public int Count;
+        public int Points = 3500, Meals, Divorces, Displays, Arguments, Children, Warnings, Gifts, Greetings;
+        public bool Talked;
+        public int GetSpousePoints() => Points;
+        public bool TalkedToSpouseToday() => Talked;
         public NPC GetSpouse() => Spouse;
-        public void OnUpdateTicked(object? sender, object? e) => Count++;
-        public void Feeding_OnDayStarted(NPC spouse) => Count++;
-        public void Feeding_OnDayEnding(NPC spouse) => Count++;
-        public void Divorce_OnDayStarted(NPC spouse) => Count++;
-        public void Divorce_OnDayEnding(NPC spouse) => Count++;
-        public void Cheating_OnDayStarted(NPC spouse) => Count++;
-        public void Cheating_OnDayEnding(NPC spouse) => Count++;
-        public void PushDialogue(NPC npc, string line) => Count++;
-        public void PushDialogue(NPC npc, string line, string emotion) => PushDialogue(npc, line);
-        public void ShowSpouseSpeech(NPC npc, string line, string emotion) => Count++;
+        public void Feeding_OnDayStarted(NPC spouse) => Meals++;
+        public void Feeding_OnDayEnding(NPC spouse) => Meals++;
+        public void Divorce_OnDayStarted(NPC spouse) => Divorces++;
+        public void Divorce_OnDayEnding(NPC spouse) { Warnings++; Data.WarningActive = true; }
+        public void TriggerDivorce() => Divorces++;
+        public void Cheating_OnDayStarted(NPC spouse) => Divorces++;
+        public void Cheating_OnDayEnding(NPC spouse) => Data.PendingCheatReveal = true;
+        public void RequestExpired() => ChangeSpouseFriendship(-40);
+        public void ChangeSpouseFriendship(int amount) => Points += amount;
+        public void PushDialogue(NPC npc, string line) => Greetings++;
+        public void ShowSpouseSpeech(NPC npc, string text, string emotion) => QueueOrShow(() => Displays++);
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void QueueOrShow(Action show) => show();
+        public void Children_OnDayStarted(NPC spouse) => Children++;
+        public void Sickness_OnDayStarted(NPC spouse) => spouse.ignoreScheduleToday = true;
+        public void Argument_OnTimeChanged(NPC spouse, int time) => Arguments++;
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public int Preferences_EvolvedTaste(string name, Item item) => 0;
     }
     public static class HarmonyPatches
     {
-        public static int TalkCalls, GiftCalls, TasteCalls;
-        public static bool CheckAction_Prefix(NPC __instance, Farmer who, ref bool __result)
+        public static int TalkCalls;
+        public class KissState {}
+        // Tiny doubles can be inlined into a Harmony wrapper, unlike the full MO handlers with try/catch.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static bool CheckAction_Prefix(NPC __instance, Farmer who, ref KissState __state, ref bool __result)
         { TalkCalls++; __result = true; return false; }
-        public static void ReceiveGift_Prefix(NPC __instance) => GiftCalls++;
-        public static void ReceiveGift_Postfix(NPC __instance) => GiftCalls++;
-        public static void GiftTaste_Postfix(NPC __instance, Item item) => TasteCalls++;
+        public static void ReceiveGift_Postfix(NPC __instance) => ModEntry.Instance.Gifts++;
+        public static void GiftTaste_Postfix(NPC __instance, Item item, ref int __result)
+        {
+            int value = ModEntry.Instance.Preferences_EvolvedTaste(__instance.Name, item);
+            if (value >= 0) __result = value;
+        }
     }
+    public class ArgumentScenario { public string Intro = "original", GoodChoice = "original"; }
+    public class AnniversaryInfo { public string Reminder = "original"; }
+    public class MakeupInfo { public string Category = "nature", Hint = "original", Reconcile = "original"; }
+    public class SpouseRequest { public string Id = "seb_part", Note = "original", RewardItem = "item"; }
     public static class SpouseContent
     {
-        public static string GetJealousy(string name) => "MO";
-        public static string GetRandomGeneralLine(string name) => "MO";
-        public static string GetHappyMood(string name) => "MO";
-        public static string GetGrumpyMood(string name) => "MO";
-        public static string GetMorningLine(string name) => "MO";
-        public static List<Scenario> GetArguments(string name) => new(){ new() };
-        public static Anniversary GetAnniversary(string name) => new();
-        public static Makeup GetMakeup(string name) => new();
-        public class Scenario { public string Intro = "MO"; }
-        public class Anniversary { public string Reminder = "MO"; }
-        public class Makeup { public string Category = "nature"; public string Reconcile = "MO"; }
+        public enum MorningTier { VeryLow, Low, High, VeryHigh }
+        public static string GetJealousy(string name, Random rng) => "original";
+        public static string GetRandomGeneralLine(string name, Random rng) => "original";
+        public static string GetHappyMood(string name, Random rng) => "original";
+        public static string GetGrumpyMood(string name, Random rng) => "original";
+        public static string GetMorningLine(string name, MorningTier tier, Random rng, string avoid) => "original";
+        public static List<ArgumentScenario> GetArguments(string name) => new(){new(), new(), new()};
+        public static AnniversaryInfo GetAnniversary(string name) => new();
+        public static MakeupInfo GetMakeup(string name) => new();
+    }
+    public static class LetterContent { public static List<string> GetLetters(string name) => new(){"a","b"}; }
+    public static class DreamContent { public static List<string> GetDreams(string name) => new(){"a","b"}; }
+    public static class ExtendedContent
+    {
+        public class SickInfo { public string Sick = "original"; }
+        public class BadDayInfo { public List<string> Openers = new(){"a","b"}; }
+        public class BirthdayInfo { public string GiftItem = "cake", Line = "original"; }
+        public static SickInfo GetSick(string name) => new();
+        public static BadDayInfo GetBadDay(string name) => new();
+        public static BirthdayInfo GetBirthday(string name) => new();
+        public static List<SpouseRequest> GetRequests(string name) => new(){new()};
+        public static List<string> GetJokes(string name) => new(){"a","b"};
+        public static string GetMilestone(string name, int year) => "original";
+        public static string GetHelpfulBirthdayLine(string name, string item) => "original";
+        public static string VisitorComment(string name, string visitor) => "original";
+        public static string GetAchievementLine(string name, string achievement) => "original";
+        public static string GetSkillMilestone(string name, string skill, int level) => "original";
+        public static string HoneymoonLine(Random rng) => "original";
+        public static string FavoriteSeasonLine(Random rng) => "original";
+        public static string LeastSeasonLine(Random rng) => "original";
+        public static string ChildEngageLine(Random rng) => "original";
+        public static string ChildWarmLine(string child, Random rng) => "original";
+        public static string ChildConcernLine(string child, Random rng) => "original";
+        public static string ChildAskLine(string child, Random rng) => "original";
+        public static string ChoreLine(string key, bool high, Random rng) => "original";
     }
 }

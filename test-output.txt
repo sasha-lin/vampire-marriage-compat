@@ -1,33 +1,156 @@
-VSMC inactive: Requires Vampire Sebastian (both modules) 1.0.4 and Marriage Overhaul 1.7.4.
-PASS: unverified version refused
-VSMC: compatibility active. No original files or story flags changed.
-PASS: all production hooks install
-PASS: unknown progression
-PASS: pre-story overhaul lifecycle paused
-PASS: already-registered MO prefix bypassed; vanilla interaction still runs
-PASS: MO gift bonus and jealousy paused during protection
-PASS: rebuilt gift wrapper keeps vanilla gift and skips both MO hooks
-PASS: no overhaul feeding during protection
-PASS: 14-heart entry detected
-PASS: first end flag alone is insufficient
-PASS: post-main overhaul lifecycle resumes
-PASS: quiet post-main interaction reaches MO
-PASS: queued dialogue precedes MO
-PASS: marriage dialogue queue precedes MO
-PASS: temporary dialogue precedes MO
-PASS: follow-up topic reactivates protection
-PASS: active event reactivates protection
-PASS: unknown topic state fails protected
-PASS: post-main normal gift reactions are available
-PASS: vampire taste wins
-PASS: other NPC gift taste untouched
-PASS: opt-in evolution still protects explicit vampire IDs
-PASS: post-main fridge and forced breakup remain disabled by default
-PASS: adapted jealousy line
-PASS: adapted makeup preserves gift category
-PASS: adapted argument uses replacement instances
-PASS: other spouse lifecycle untouched
-PASS: other spouse feeding untouched
-PASS: other spouse lines untouched
-PASS: unpatch leaves upstream patch installed
-30 passed; fixture game and MO, real SMAPI-bundled Harmony.
+0.1.0-beta.3 / SDK 6.0.428 / x64 macOS / game doubles
+repo zh DOTNET_TieredCompilation=0   85 passed
+repo zh DOTNET_TieredCompilation=1   85 passed
+repo default DOTNET_TieredCompilation=0   85 passed
+repo default DOTNET_TieredCompilation=1   85 passed
+probe zh DOTNET_TieredCompilation=0   50 passed
+probe zh DOTNET_TieredCompilation=1   50 passed
+probe default DOTNET_TieredCompilation=0   50 passed
+probe default DOTNET_TieredCompilation=1   50 passed
+dll zh DOTNET_TieredCompilation=0   51 passed
+dll zh DOTNET_TieredCompilation=1   51 passed
+dll default DOTNET_TieredCompilation=0   51 passed
+dll default DOTNET_TieredCompilation=1   51 passed
+
+Repository regression checks
+PASS: wrong version rejected
+PASS: missing taste binding rejected
+PASS: shifted NPC parameter rejected
+PASS: all hooks active
+PASS: title screen status
+PASS: daily lifecycle BeforeMain
+PASS: ordinary interaction BeforeMain
+PASS: daily lifecycle MainInProgress
+PASS: ordinary interaction MainInProgress
+PASS: daily lifecycle AfterMain
+PASS: ordinary interaction AfterMain
+PASS: dialogue stack first
+PASS: marriage queue first
+PASS: temporary message first
+PASS: follow-up priority 1
+PASS: follow-up priority 2
+PASS: follow-up priority 3
+PASS: follow-up priority 4
+PASS: follow-up priority 5
+PASS: follow-up priority 6
+PASS: follow-up priority 7
+PASS: follow-up priority 8
+PASS: follow-up priority 9
+PASS: follow-up priority 10
+PASS: follow-up priority 11
+PASS: later quiet talk allowed on topic day
+PASS: gift still reaches both accounting paths exactly once
+PASS: active topic never blocks day ending
+PASS: unknown topic data
+PASS: unknown event data
+PASS: narrow morning window
+PASS: active event
+PASS: no question or popup during event
+PASS: active menu blocks automatic displays
+PASS: deferred through blocked player and temporary dialogue
+PASS: one-shot display and child prompt replay once
+PASS: stale daily question expires
+PASS: ordinary arguments available
+PASS: native MO greeting queue retained
+PASS: immediate MO mode also yields
+PASS: no display leaks across saves
+PASS: feeding and old hunger
+PASS: feeding opt-in
+PASS: forced breakups and old pending flags blocked
+PASS: warning logic still runs
+PASS: sickness cannot cancel schedule
+PASS: preserves existing schedule override
+PASS: no MO loss below 2750
+PASS: no MO loss below 3000
+PASS: no MO loss below 3500
+PASS: internal MO call cannot inline past story gate
+PASS: ordinary morning jealousy outside a story gate
+PASS: normal losses below story gates
+PASS: event permits positive changes only
+PASS: default taste preserved
+PASS: explicit taste preserved 64
+PASS: explicit taste preserved 879
+PASS: explicit taste preserved 248
+PASS: explicit taste preserved (O)64
+PASS: explicit taste preserved (O)879
+PASS: explicit taste preserved (O)248
+PASS: ordinary taste may evolve on opt-in
+PASS: expected 6 distinct lines for GetMorningLine.VeryLow
+PASS: 100 draws, full cycles without repeats GetMorningLine.VeryLow
+PASS: expected 6 distinct lines for GetMorningLine.Low
+PASS: 100 draws, full cycles without repeats GetMorningLine.Low
+PASS: expected 8 distinct lines for GetMorningLine.High
+PASS: 100 draws, full cycles without repeats GetMorningLine.High
+PASS: expected 12 distinct lines for GetMorningLine.VeryHigh
+PASS: 100 draws, full cycles without repeats GetMorningLine.VeryHigh
+PASS: expected 6 distinct lines for GetJealousy
+PASS: 100 draws, full cycles without repeats GetJealousy
+PASS: expected 6 distinct lines for HoneymoonLine
+PASS: 100 draws, full cycles without repeats HoneymoonLine
+PASS: all three bad day openers available
+PASS: argument scenarios stay distinct
+PASS: makeup category preserved
+PASS: quest id and reward untouched
+PASS: generic honeymoon for target
+PASS: dialogue option off
+PASS: other spouse status
+PASS: other spouse still governed by MO
+PASS: other spouse generic line unchanged
+PASS: other spouse named line unchanged
+PASS: unpatch leaves upstream active
+85 passed
+
+External upstream method checks, repeated with the install DLL plus one full text coverage check
+VSMC: compatibility active. 0.1.0-beta.3
+PASS MO hook signature contract
+PASS protected queue reaches vanilla before kiss
+PASS follow-up topic first
+PASS normal greeting after follow-up
+PASS taste stays original in rain
+PASS anniversary same night cleanup
+PASS anniversary no catch-up penalty or extra bonus
+PASS request same night cleanup
+PASS request no catch-up penalty or extra bonus
+PASS both same night cleanup
+PASS both no catch-up penalty or extra bonus
+PASS lateGift same night cleanup
+PASS lateGift no catch-up penalty or extra bonus
+PASS none same night cleanup
+PASS none no catch-up penalty or extra bonus
+PASS missed same night cleanup
+PASS missed no catch-up penalty or extra bonus
+PASS ordinary request deadline still applies
+PASS anniversary loss clamped at gate
+PASS old hunger cleared
+PASS milestone waits
+PASS event and narrow morning window stay clear
+PASS milestone replay exactly once
+PASS old breakup flags neutralized
+PASS no penalty on remarriage
+PASS other spouse policy untouched
+PASS sickness without schedule override
+PASS no interruption
+PASS argument outside event before story complete
+PASS 100 morning draws VeryLow
+PASS 100 morning draws Low
+PASS 100 morning draws High
+PASS 100 morning draws VeryHigh
+PASS request text plus original item and reward
+PASS three distinct arguments with choices
+PASS makeup retains category
+PASS GetLetters
+PASS GetDreams
+PASS GetJokes
+PASS bad day pool
+PASS birthday text
+PASS skill level
+PASS honeymoon
+PASS child template
+PASS all 154 translated fields returned through MO methods
+PASS bad argument with children, makeup starts
+PASS matching makeup gift delivers 150
+PASS quest completion and reward during protection
+PASS integrated wedding anniversary, birthday, mood, jealousy and hunger morning
+PASS ordinary morning lines retained
+PASS anniversary and birthday replay with one present
+51 passed
