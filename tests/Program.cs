@@ -17,7 +17,7 @@ HarmonyMethod Bind(string name) => new(AccessTools.Method(typeof(M.HarmonyPatche
 var action = AccessTools.Method(typeof(NPC), "checkAction");
 var taste = AccessTools.Method(typeof(NPC), "getGiftTasteForThisItem");
 upstream.Patch(action, prefix: Bind("CheckAction_Prefix"));
-upstream.Patch(AccessTools.Method(typeof(NPC), "receiveGift"), postfix: Bind("ReceiveGift_Postfix"));
+upstream.Patch(AccessTools.Method(typeof(NPC), "receiveGift"), prefix: Bind("ReceiveGift_Prefix"), postfix: Bind("ReceiveGift_Postfix"));
 ModEntry Start(string version)
 {
     var mod = new ModEntry();
@@ -35,6 +35,12 @@ try
 }
 catch (MissingMethodException) { Is(true, "shifted NPC parameter rejected"); }
 upstream.Patch(taste, postfix: Bind("GiftTaste_Postfix"));
+try
+{
+    ModEntry.Readable<IEnumerable<string>>(typeof(Game1.FakePlayer), "eventsSeen");
+    Is(false, "incorrect collection type");
+}
+catch (MissingMemberException) { Is(true, "event collection type mismatch rejected"); }
 var c = Start("1.7.4");
 var monitor = (CaptureMonitor)c.Monitor;
 Is(monitor.Errors.Count == 0, "all hooks active");
@@ -82,18 +88,63 @@ seb.Temporary = false;
 int topicNumber = 0;
 foreach (string topic in new[]{"nightmare","fall","finale","bite","sebastianFrog","sebastianFrog2","passOutHospital","eventSeen_Juppa.VS_sample","eventSeen_future","eventSeen_47","eventSeen_4081148"})
 {
+    seb.Dialogue![topic] = "follow-up";
     player.activeDialogueEvents![topic] = 1;
     Vanilla("follow-up priority " + ++topicNumber);
     player.activeDialogueEvents.Clear();
 }
-player.activeDialogueEvents!["bite"] = 2;
+const string follow = "eventSeen_Juppa.VS_sample";
+player.activeDialogueEvents![follow] = 2;
 mo.Talked = true;
+Vanilla("ordinary talk did not consume follow-up");
+mo.Points = 3200; Mo("ChangeSpouseFriendship", -15);
+Is(mo.Points == 3200, "unread follow-up protects penalty after ordinary talk");
+player.mailReceived!.Add("Sebastian_" + follow);
+mo.Talked = false;
 int prior = M.HarmonyPatches.TalkCalls;
 Talk();
-Is(M.HarmonyPatches.TalkCalls == prior + 1, "later quiet talk allowed on topic day");
-mo.Talked = false;
-Call(typeof(NPC), seb, "receiveGift");
+Is(M.HarmonyPatches.TalkCalls == prior + 1, "read topic no longer blocks next morning");
+player.activeDialogueEvents["bite"] = 1;
+player.mailReceived.Add("Sam_bite");
+Vanilla("second unread topic after a read one, other NPC marker ignored");
+player.mailReceived.Add("Sebastian_bite");
+player.activeDialogueEvents["eventSeen_Juppa.VS_unknown_memory"] = 4;
+prior = M.HarmonyPatches.TalkCalls;
+Talk();
+Is(M.HarmonyPatches.TalkCalls == prior + 1, "no matching dialogue for memory key");
+Mo("ChangeSpouseFriendship", -15);
+Is(mo.Points == 3185, "unmatched memory does not suppress ordinary loss");
+player.mailReceived.Clear();
+var received = player.mailReceived;
+player.mailReceived = null;
+Vanilla("unavailable read markers fail safe");
+player.mailReceived = received;
+var dialogue = seb.Dialogue;
+seb.Dialogue = null;
+Vanilla("unavailable topic text fails safe");
+seb.Dialogue = dialogue;
+Is(received.Count == 0 && player.activeDialogueEvents.Count == 3, "no story markers or topics changed");
+void Give(NPC npc, int tasteCode, float input = 1f) =>
+    Call(typeof(NPC), npc, "receiveGift", new StardewValley.Object { Taste = tasteCode }, player, input);
+Give(seb, 6);
 Is(mo.Gifts == 1 && seb.VanillaGifts == 1, "gift still reaches both accounting paths exactly once");
+foreach (float bonus in new[] { 1f, 1.15f, 1.5f, 1.15f * 1.5f })
+{
+    mo.GiftBonus = bonus;
+    foreach (int code in new[] { 0, 2, 4, 6, 8 })
+    {
+        Give(seb, code, 2f);
+        var expected = code is 4 or 6 ? 2f : 2f * bonus;
+        Is(seb.ReceivedMultiplier == expected, $"gift multiplier taste {code} bonus {bonus}");
+    }
+}
+mo.Makeup = true;
+Give(seb, 6);
+Is(seb.ReceivedMultiplier == 0.5f, "negative gift retains makeup reduction only");
+Give(seb, 0);
+Is(seb.ReceivedMultiplier == mo.GiftBonus * 0.5f, "positive gift keeps makeup and bonus");
+mo.Makeup = false;
+mo.GiftBonus = 1f;
 Is(Mo("GetSpouse") == seb, "active topic never blocks day ending");
 player.activeDialogueEvents = null;
 Vanilla("unknown topic data");
@@ -139,6 +190,38 @@ Is(mo.Displays == 2 && mo.Greetings == 1, "immediate MO mode also yields");
 Mo("ShowSpouseSpeech", seb, "once", "love");
 events.Title(); events.Tick();
 Is(mo.Displays == 2, "no display leaks across saves");
+var files = c.Helper.Data.Files;
+mo.Shown.Clear();
+Mo("PushDialogue", seb, "obsolete daily");
+Mo("ShowSpouseSpeech", seb, "birthday", "love");
+Mo("ShowNarration", "thanks");
+events.End(); mo.AbsoluteDay++; events.Save();
+Is(files.Count == 1 && !files.Keys.Single().Contains("Farm-A") && !files.Values.Single().Contains("obsolete daily"),
+    "save only one-off text outside player save, no daily greetings");
+events.Title(); Constants.SaveFolderName = "Farm-B"; events.Load(); events.Tick();
+Is(mo.Shown.Count == 0, "no delayed message in another save");
+events.Title(); Constants.SaveFolderName = "Farm-A"; mo.AbsoluteDay++; events.Load(); events.Tick();
+Is(mo.Shown.Count == 0, "wrong date cache ignored");
+events.Title(); mo.AbsoluteDay--; events.Load();
+Game1.eventUp = true; events.Tick(); Game1.eventUp = false;
+Is(mo.Shown.Count == 0, "restored birthday still yields to story");
+Mo("ShowSpouseSpeech", seb, "unsaved", "love");
+events.Tick();
+Is(mo.Shown.SequenceEqual(new[]{"birthday"}) && !files.Values.Single().Contains("unsaved"),
+    "restore only saved prefix and display once");
+events.Title(); events.Load(); events.Tick(); events.Tick();
+Is(mo.Shown.SequenceEqual(new[]{"birthday","thanks"}) && files.Count == 0,
+    "restore remaining narration in order and delete consumed cache");
+events.Title(); events.Load(); events.Tick();
+Is(mo.Shown.Count == 2, "no replay on subsequent reload");
+c.Helper.Data.ReadOnly = true;
+Mo("ShowSpouseSpeech", seb, "fallback", "neutral"); events.End(); events.Save(); events.Tick();
+Is(mo.Shown.Last() == "fallback", "unwritable cache keeps in-memory delivery");
+c.Helper.Data.ReadOnly = false;
+events.Title(); Context.IsMultiplayer = true;
+Mo("ShowNarration", "multiplayer"); events.End(); events.Save();
+Is(files.Count == 0, "no shared multiplayer cache");
+events.Title(); Context.IsMultiplayer = false;
 mo.Data.WentHungry = true;
 Mo("Feeding_OnDayStarted", seb); Mo("Feeding_OnDayEnding", seb);
 Is(mo.Meals == 0 && mo.Data.FedYesterday && !mo.Data.WentHungry, "feeding and old hunger");
@@ -226,6 +309,8 @@ mo.Spouse = new NPC{Name=player.spouse};
 Status();
 Is(monitor.Last.Contains("no applicable"), "other spouse status");
 Mo("Divorce_OnDayStarted", mo.Spouse);
+mo.GiftBonus = 1.5f; Give(mo.Spouse, 6);
+Is(mo.Spouse.ReceivedMultiplier == 1.5f, "other spouse retains original MO bonus");
 Is(mo.Divorces == 1 && Mo("GetSpouse") == mo.Spouse, "other spouse still governed by MO");
 Is((string)Text(ext, "HoneymoonLine", Random.Shared)! == "original", "other spouse generic line unchanged");
 Is((string)Text(content, "GetJealousy", "Abigail", Random.Shared)! == "original", "other spouse named line unchanged");

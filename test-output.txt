@@ -1,8 +1,8 @@
-0.1.0-beta.3 / SDK 6.0.428 / x64 macOS / game doubles
-repo zh DOTNET_TieredCompilation=0   85 passed
-repo zh DOTNET_TieredCompilation=1   85 passed
-repo default DOTNET_TieredCompilation=0   85 passed
-repo default DOTNET_TieredCompilation=1   85 passed
+0.1.0-beta.4 / SDK 6.0.428 / x64 macOS / game doubles
+repo zh DOTNET_TieredCompilation=0   126 passed
+repo zh DOTNET_TieredCompilation=1   126 passed
+repo default DOTNET_TieredCompilation=0   126 passed
+repo default DOTNET_TieredCompilation=1   126 passed
 probe zh DOTNET_TieredCompilation=0   50 passed
 probe zh DOTNET_TieredCompilation=1   50 passed
 probe default DOTNET_TieredCompilation=0   50 passed
@@ -11,11 +11,18 @@ dll zh DOTNET_TieredCompilation=0   51 passed
 dll zh DOTNET_TieredCompilation=1   51 passed
 dll default DOTNET_TieredCompilation=0   51 passed
 dll default DOTNET_TieredCompilation=1   51 passed
+v4check/edge zh DOTNET_TieredCompilation=0   12 passed
+v4check/edge zh DOTNET_TieredCompilation=1   12 passed
+v4check/edge default DOTNET_TieredCompilation=0   12 passed
+v4check/edge default DOTNET_TieredCompilation=1   12 passed
+1.6.15 signature fixture, tiered=0: MO=4 VSMC=63; unpatched MO=4 VSMC=0; JSON roundtrip passed
+1.6.15 signature fixture, tiered=1: MO=4 VSMC=63; unpatched MO=4 VSMC=0; JSON roundtrip passed
 
 Repository regression checks
 PASS: wrong version rejected
 PASS: missing taste binding rejected
 PASS: shifted NPC parameter rejected
+PASS: event collection type mismatch rejected
 PASS: all hooks active
 PASS: title screen status
 PASS: daily lifecycle BeforeMain
@@ -38,8 +45,38 @@ PASS: follow-up priority 8
 PASS: follow-up priority 9
 PASS: follow-up priority 10
 PASS: follow-up priority 11
-PASS: later quiet talk allowed on topic day
+PASS: ordinary talk did not consume follow-up
+PASS: unread follow-up protects penalty after ordinary talk
+PASS: read topic no longer blocks next morning
+PASS: second unread topic after a read one, other NPC marker ignored
+PASS: no matching dialogue for memory key
+PASS: unmatched memory does not suppress ordinary loss
+PASS: unavailable read markers fail safe
+PASS: unavailable topic text fails safe
+PASS: no story markers or topics changed
 PASS: gift still reaches both accounting paths exactly once
+PASS: gift multiplier taste 0 bonus 1
+PASS: gift multiplier taste 2 bonus 1
+PASS: gift multiplier taste 4 bonus 1
+PASS: gift multiplier taste 6 bonus 1
+PASS: gift multiplier taste 8 bonus 1
+PASS: gift multiplier taste 0 bonus 1.15
+PASS: gift multiplier taste 2 bonus 1.15
+PASS: gift multiplier taste 4 bonus 1.15
+PASS: gift multiplier taste 6 bonus 1.15
+PASS: gift multiplier taste 8 bonus 1.15
+PASS: gift multiplier taste 0 bonus 1.5
+PASS: gift multiplier taste 2 bonus 1.5
+PASS: gift multiplier taste 4 bonus 1.5
+PASS: gift multiplier taste 6 bonus 1.5
+PASS: gift multiplier taste 8 bonus 1.5
+PASS: gift multiplier taste 0 bonus 1.7249999
+PASS: gift multiplier taste 2 bonus 1.7249999
+PASS: gift multiplier taste 4 bonus 1.7249999
+PASS: gift multiplier taste 6 bonus 1.7249999
+PASS: gift multiplier taste 8 bonus 1.7249999
+PASS: negative gift retains makeup reduction only
+PASS: positive gift keeps makeup and bonus
 PASS: active topic never blocks day ending
 PASS: unknown topic data
 PASS: unknown event data
@@ -54,6 +91,15 @@ PASS: ordinary arguments available
 PASS: native MO greeting queue retained
 PASS: immediate MO mode also yields
 PASS: no display leaks across saves
+PASS: save only one-off text outside player save, no daily greetings
+PASS: no delayed message in another save
+PASS: wrong date cache ignored
+PASS: restored birthday still yields to story
+PASS: restore only saved prefix and display once
+PASS: restore remaining narration in order and delete consumed cache
+PASS: no replay on subsequent reload
+PASS: unwritable cache keeps in-memory delivery
+PASS: no shared multiplayer cache
 PASS: feeding and old hunger
 PASS: feeding opt-in
 PASS: forced breakups and old pending flags blocked
@@ -94,14 +140,15 @@ PASS: quest id and reward untouched
 PASS: generic honeymoon for target
 PASS: dialogue option off
 PASS: other spouse status
+PASS: other spouse retains original MO bonus
 PASS: other spouse still governed by MO
 PASS: other spouse generic line unchanged
 PASS: other spouse named line unchanged
 PASS: unpatch leaves upstream active
-85 passed
+126 passed
 
-External upstream method checks, repeated with the install DLL plus one full text coverage check
-VSMC: compatibility active. 0.1.0-beta.3
+Independent DLL fixture, MO source methods and all adapted text fields
+VSMC: compatibility active. 0.1.0-beta.4
 PASS MO hook signature contract
 PASS protected queue reaches vanilla before kiss
 PASS follow-up topic first
@@ -154,3 +201,26 @@ PASS integrated wedding anniversary, birthday, mood, jealousy and hunger morning
 PASS ordinary morning lines retained
 PASS anniversary and birthday replay with one present
 51 passed
+
+Independent DLL fixture, review regression cases and simulated spouse scaling
+VSMC: compatibility active. 0.1.0-beta.4
+PASS MO hook signature contract
+PASS marriage line first
+1. married talk, calls=1 topic=False pending=1
+PASS unread follow-up second
+2. calls=2 topic=True pending=1 MOdraw=0
+PASS MO greeting third
+3. calls=2 topic=True
+PASS hated gift honeymoon=False
+gift honeymoon=False m=1 after=3502
+PASS hated gift honeymoon=True
+gift honeymoon=True m=1.5 after=3502
+PASS save when blocked
+PASS event wins on reload
+PASS restore special once without expired greeting
+PASS no duplicate after replay
+PASS unknown generated key permits jealousy
+no matching line, points=3191 processed=True
+control, points=3182 processed=True
+PASS 3020 to 3007 after spouse adjustment
+12 passed

@@ -3,7 +3,7 @@ Use .NET 6 SDK. Extract `StardewModdingAPI.dll`, `smapi-internal/0Harmony.dll` a
 
 For the fixture executable, place the SMAPI 4.5.2 `0Harmony.dll` and `Mono.Cecil.dll` plus `MonoMod.Common.dll` **22.6.3.1** (`lib/net5.0` from the matching NuGet package) in a separate test reference directory. Run `DOTNET_TieredCompilation=0 dotnet run --project tests -c Release -p:ReferenceDir=/absolute/test-reference/folder`. Real SMAPI supplies its own runtime resolver; these extra test DLLs are not installed with the mod. Fixture versions intentionally do not prove actual game startup.
 
-For beta.3 the installer also builds against the equivalent references in the Windows inner archive. Test both translation sets and JIT modes from the repository root with:
+For beta.4 the installer also builds against the equivalent references in the Windows inner archive. Test both translation sets and JIT modes from the repository root with:
 
 ```sh
 dotnet build tests -c Release -p:ReferenceDir=/absolute/test-reference/folder -warnaserror

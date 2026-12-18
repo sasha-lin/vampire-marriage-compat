@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Reflection;
 using HarmonyLib;
 using StardewModdingAPI;
@@ -25,8 +24,9 @@ public sealed partial class ModEntry : Mod
     private const string MO = "TitanmasterRy.MarriageOverhaul";
     private static ModEntry self = null!;
     private static MemberInfo menuMember = null!, playerMember = null!, eventMember = null!, timeMember = null!,
-        saveEventsMember = null!, topicsMember = null!, spouseMember = null!, instanceMember = null!, scheduleMember = null!;
-    private static MethodInfo temporary = null!, getSpouse = null!, talked = null!, points = null!, speech = null!;
+        saveEventsMember = null!, mailMember = null!, topicKeys = null!, dialogueMember = null!,
+        topicsMember = null!, spouseMember = null!, instanceMember = null!, scheduleMember = null!;
+    private static MethodInfo temporary = null!, getSpouse = null!, makeupActive = null!, giftTaste = null!, points = null!, speech = null!;
     private Config config = new();
     private bool installed;
     private static bool Verified => self.installed && Context.IsWorldReady;
@@ -43,7 +43,9 @@ public sealed partial class ModEntry : Mod
         helper.Events.GameLoop.GameLaunched += Launch;
         helper.Events.GameLoop.UpdateTicked += Flush;
         helper.Events.GameLoop.ReturnedToTitle += (_, _) => ResetSession();
-        helper.Events.GameLoop.DayEnding += (_, _) => childQuestion = null;
+        helper.Events.GameLoop.DayEnding += (_, _) => EndDisplays();
+        helper.Events.GameLoop.Saved += (_, _) => RememberDisplays();
+        helper.Events.GameLoop.SaveLoaded += (_, _) => RestoreDisplays();
         helper.ConsoleCommands.Add("vsmc_status", "Show compatibility status without story details.", (_, _) =>
         {
             var status = !installed ? "inactive; see startup log." :
@@ -57,6 +59,7 @@ public sealed partial class ModEntry : Mod
     private void ResetSession()
     {
         displays.Clear();
+        savedLines = 0;
         childQuestion = null;
         lastLines.Clear();
         remainingLines.Clear();
@@ -72,7 +75,7 @@ public sealed partial class ModEntry : Mod
                 throw new InvalidOperationException("Requires both Vampire Sebastian modules 1.0.4 and Marriage Overhaul 1.7.4.");
             Install(harmony);
             installed = true;
-            Monitor.Log("VSMC: compatibility active. 0.1.0-beta.3", LogLevel.Info);
+            Monitor.Log("VSMC: compatibility active. 0.1.0-beta.4", LogLevel.Info);
         }
         catch (Exception ex)
         {
@@ -113,7 +116,7 @@ public sealed partial class ModEntry : Mod
             Write(Required(data.GetType(), key), data, value);
     }
 
-    private static bool StoryBusy(bool display = true)
+    private static bool StoryBusy(object? npc, bool display = true)
     {
         try
         {
@@ -121,12 +124,18 @@ public sealed partial class ModEntry : Mod
                 ReadMember(timeMember, null) is not int time || (display && time <= 610) ||
                 ReadMember(saveEventsMember, player) is not IEnumerable<string>) return true;
             var table = ReadMember(topicsMember, player);
-            var keys = table is IDictionary d ? d.Keys : Read(table, "Keys") as IEnumerable;
-            if (keys is null) return true;
-            foreach (var key in keys)
+            if (table is null || ReadMember(topicKeys, table) is not IEnumerable<string> keys ||
+                ReadMember(mailMember, player) is not ICollection<string> read) return true;
+            // The game records each consumed topic separately. Talking, gifting or
+            // hearing a marriage line does not prove a specific topic was delivered.
+            IDictionary<string, string>? dialogue = null;
+            foreach (string topic in keys)
             {
-                if (key is not string topic) return true;
-                if (Policy.ReservedTopic(topic)) return talked.Invoke(Overhaul, null) is not true;
+                if (!Policy.ReservedTopic(topic) || read.Contains(Policy.Sebastian + "_" + topic)) continue;
+                npc ??= getSpouse.Invoke(Overhaul, null);
+                if (npc is null) return true;
+                dialogue ??= ReadMember(dialogueMember, npc) as IDictionary<string,string>;
+                if (dialogue is null || dialogue.ContainsKey(topic)) return true;
             }
             return false;
         }
@@ -137,23 +146,15 @@ public sealed partial class ModEntry : Mod
     {
         try
         {
-            return StoryBusy() || temporary.Invoke(npc, null) is not false
+            return StoryBusy(npc) || temporary.Invoke(npc, null) is not false
                 || Read(Read(npc, "CurrentDialogue"), "Count") is not 0
                 || Read(Read(npc, "currentMarriageDialogue"), "Count") is not 0;
         }
         catch { return true; }
     }
 
-    // Only MO's displays are queued. Never consume an NPC's own dialogue or change event flags.
-    private readonly Queue<Action> displays = new();
     private Action? childQuestion;
     private bool replayingChildren;
-    private static bool DeferDisplay(Action __0)
-    {
-        if (!TargetSpouse) return true;
-        self.displays.Enqueue(__0);
-        return false;
-    }
     private static bool DeferChildren(object __instance, object __0, MethodBase __originalMethod)
     {
         if (!Target(__0) || self.replayingChildren) return true;
@@ -169,7 +170,7 @@ public sealed partial class ModEntry : Mod
         {
             if (!Context.IsPlayerFree || ReadMember(menuMember, null) != null ||
                 getSpouse.Invoke(Overhaul, null) is not object npc || YieldToStory(npc)) return;
-            if (displays.TryDequeue(out var show)) show();
+            if (displays.Count > 0) ShowNext(npc);
             else if (childQuestion is Action ask)
             {
                 childQuestion = null;
@@ -185,7 +186,7 @@ public sealed partial class ModEntry : Mod
     {
         if (!Target(__0) || Read(Read(__instance, "Config"), "EnableDialogueCompat") is true) return true;
         if (!string.IsNullOrWhiteSpace(__1))
-            speech.Invoke(__instance, new object[] { __0, __1, "neutral" });
+            self.displays.Enqueue(new(new(__1, "neutral"), Daily: true));
         return false;
     }
     private static bool GuardArgument(object __0) =>
@@ -206,10 +207,34 @@ public sealed partial class ModEntry : Mod
         __result = -1;
         return false;
     }
+    // Wrap MO's own gift prefix, not the game's friendship calculation. Preserve
+    // the incoming rate (including other mods) and MO's existing makeup discount.
+    private static void CaptureGiftRate(float __3, out float __state) => __state = __3;
+
+    private static void GuardGiftRate(object __0, object __1, object __2, ref float __3, float __state)
+    {
+        if (__state <= 0 || !Target(__0) || !ReferenceEquals(__2, Player) || __1 is null) return;
+        float baseline = __state;
+        try
+        {
+            if (makeupActive.Invoke(Overhaul, null) is true) baseline *= 0.5f;
+            if (__3 <= baseline) return;
+            // The game's dislike and hate codes are 4 and 6. A positive multiplier
+            // would amplify their loss even if the player kept the original taste.
+            if (giftTaste.Invoke(__0, new[] { __1 }) is 4 or 6) __3 = baseline;
+        }
+        catch
+        {
+            // Do not amplify a gift of unknown taste, or skip the game gift.
+            __3 = Math.Min(__3, baseline);
+            self.Monitor.Log("VSMC: could not verify gift rate. Bonus suppressed.", LogLevel.Warn);
+        }
+    }
+
     private static bool LimitPenalty(object __instance, ref int __0)
     {
         if (__0 >= 0 || !TargetSpouse) return true;
-        if (StoryBusy(display: false) || points.Invoke(__instance, null) is not int current) return false;
+        if (StoryBusy(null, display: false) || points.Invoke(__instance, null) is not int current) return false;
         __0 = Policy.LimitLoss(current, __0);
         return __0 != 0;
     }

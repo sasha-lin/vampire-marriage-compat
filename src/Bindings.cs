@@ -25,6 +25,17 @@ public sealed partial class ModEntry
         return valid ? m : throw new MissingMemberException(type.FullName, name);
     }
 
+    private static Type ValueTypeOf(MemberInfo member) => member is FieldInfo f
+        ? f.FieldType : ((PropertyInfo)member).PropertyType;
+
+    internal static MemberInfo Readable<T>(Type type, string name)
+    {
+        var member = Member(type, name);
+        if (!typeof(T).IsAssignableFrom(ValueTypeOf(member)))
+            throw new MissingMemberException(type.FullName, name);
+        return member;
+    }
+
     // In optimized .NET builds a caller may inline MO's tiny friendship helper.
     // Redirect those call sites to a checked invocation, leaving the game's own API alone.
     private static MethodInfo change = null!;
@@ -61,11 +72,14 @@ public sealed partial class ModEntry
         eventMember = Member(game, "eventUp", flag, true);
         timeMember = Member(game, "timeOfDay", integer, true);
         menuMember = Member(game, "activeClickableMenu", isStatic: true);
-        saveEventsMember = Member(farmer, "eventsSeen");
+        saveEventsMember = Readable<IEnumerable<string>>(farmer, "eventsSeen");
+        mailMember = Readable<ICollection<string>>(farmer, "mailReceived");
         topicsMember = Member(farmer, "activeDialogueEvents");
+        topicKeys = Readable<IEnumerable<string>>(ValueTypeOf(topicsMember), "Keys");
+        dialogueMember = Readable<IDictionary<string, string>>(npc, "Dialogue");
         spouseMember = Member(farmer, "spouse", str);
-        Member(npc, "CurrentDialogue");
-        Member(npc, "currentMarriageDialogue");
+        foreach (string queue in new[] { "CurrentDialogue", "currentMarriageDialogue" })
+            Member(ValueTypeOf(Member(npc, queue)), "Count", integer);
         Member(npc, "Name", str);
         Member(item, "QualifiedItemId", str);
         scheduleMember = Member(npc, "ignoreScheduleToday", flag, writable: true);
@@ -74,10 +88,11 @@ public sealed partial class ModEntry
         Member(entry, "Config", configType);
         Member(configType, "EnableDialogueCompat", flag);
         Member(entry, "Data", data);
+        absoluteDay = Member(entry, "AbsoluteDay", integer);
         foreach (var field in new[] { "FedYesterday", "WentHungry", "PendingCheatReveal", "WarningActive", "ConsecutiveLowDays" })
             Member(data, field, field == "ConsecutiveLowDays" ? integer : flag, writable: true);
         getSpouse = Signature(entry, "GetSpouse", false, npc);
-        talked = Signature(entry, "TalkedToSpouseToday", false, flag);
+        makeupActive = Signature(entry, "IsMakeupActive", false, flag);
         points = Signature(entry, "GetSpousePoints", false, integer);
         speech = Signature(entry, "ShowSpouseSpeech", false, none, npc, str, str);
 
@@ -106,6 +121,9 @@ public sealed partial class ModEntry
         if (callers.Length == 0) throw new MissingMethodException("No MO friendship calls found.");
         Add(change, nameof(LimitPenalty));
         Add(Instance("PushDialogue", npc, str), nameof(GuardPush));
+        narration = Instance("ShowNarration", str);
+        Add(speech, nameof(DeferSpeech));
+        Add(narration, nameof(DeferNarration));
         Add(Instance("QueueOrShow", typeof(Action)), nameof(DeferDisplay));
         Add(Instance("Children_OnDayStarted", npc), nameof(DeferChildren));
         Add(Instance("Argument_OnTimeChanged", npc, integer), nameof(GuardArgument));
@@ -123,6 +141,12 @@ public sealed partial class ModEntry
                 return info is not null && (prefix ? info.Prefixes : info.Postfixes)
                     .Any(p => p.owner == MO && p.PatchMethod == method);
             });
+        var receive = Signature(patches, "ReceiveGift_Prefix", true, none,
+            npc, Game("Object"), farmer, typeof(float).MakeByRefType());
+        var giftWrapper = Bound("receiveGift", receive, true);
+        giftTaste = Signature(npc, "getGiftTasteForThisItem", false, integer, item);
+        Add(receive, nameof(CaptureGiftRate));
+        Add(receive, nameof(GuardGiftRate), true);
         var interaction = Bound("checkAction", check, true);
         var tasteWrapper = Bound("getGiftTasteForThisItem", taste, false);
 
@@ -154,7 +178,7 @@ public sealed partial class ModEntry
             Line(ext, name, str, rng);
         Line(ext, "ChoreLine", str, flag, rng);
 
-        // Validate every binding before installing anything. Refresh the two game wrappers
+        // Validate every binding before installing anything. Refresh the game wrappers
         // after MO's methods have been patched. Never unpatch another Harmony owner.
         foreach (var job in jobs)
         {
@@ -164,7 +188,7 @@ public sealed partial class ModEntry
         }
         foreach (var caller in callers)
             harmony.Patch(caller, transpiler: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(ModEntry), nameof(RouteChanges))));
-        foreach (var method in new[] { interaction, tasteWrapper })
+        foreach (var method in new[] { interaction, tasteWrapper, giftWrapper })
             harmony.Patch(method, prefix: new HarmonyMethod(AccessTools.DeclaredMethod(typeof(ModEntry), nameof(RebuildWrapper))));
     }
 }
